@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AppUser;
 use App\Models\UserCar;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class UserCarController extends Controller
 {
@@ -45,6 +46,50 @@ class UserCarController extends Controller
             'type' => $data['type'] ?? 'Car',
             'status' => $data['status'] ?? 'active',
         ]);
+
+        return response()->success($this->carResource($car));
+    }
+
+    public function update(Request $request, string $userCar): \Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof AppUser, 404);
+
+        $car = $user->cars()->findOrFail($userCar);
+
+        // Validate only the JSON request payload (client input). Transport/query
+        // parameters and trusted internal request attributes (e.g. SetLocale
+        // metadata stored in attributes) are not car fields and must not be
+        // treated as client patch payload.
+        $input = $request->json()->all();
+        $input = is_array($input) ? $input : [];
+
+        $unsupported = array_diff(array_keys($input), ['make', 'model', 'year']);
+
+        if ($unsupported !== []) {
+            $errors = [];
+            foreach ($unsupported as $field) {
+                $errors[$field] = ['This field cannot be updated.'];
+            }
+            throw ValidationException::withMessages($errors);
+        }
+
+        if ($input === []) {
+            throw ValidationException::withMessages([
+                'make' => ['At least one of make, model or year must be supplied.'],
+            ]);
+        }
+
+        $data = validator($input, [
+            'make' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'model' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'year' => ['sometimes', 'nullable', 'string', 'max:20'],
+        ])->validate();
+
+        $car->fill($data);
+        if ($car->isDirty(['make', 'model', 'year'])) {
+            $car->save();
+        }
 
         return response()->success($this->carResource($car));
     }

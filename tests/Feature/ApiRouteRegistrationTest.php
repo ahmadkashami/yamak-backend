@@ -83,6 +83,7 @@ class ApiRouteRegistrationTest extends TestCase
             ['api/mobile/v1/app-users/account', 'DELETE'],
             ['api/mobile/v1/user-cars', 'GET'],
             ['api/mobile/v1/user-cars', 'POST'],
+            ['api/mobile/v1/user-cars/{userCar}', 'PATCH'],
             ['api/mobile/v1/user-notifications/mine', 'GET'],
             ['api/mobile/v1/app-setting', 'GET'],
             ['api/mobile/v1/services', 'GET'],
@@ -95,6 +96,16 @@ class ApiRouteRegistrationTest extends TestCase
         ] as [$uri, $method]) {
             $this->assertRouteRegistered($uri, $method);
         }
+    }
+
+    public function test_user_car_patch_requires_mobile_authentication_and_uses_the_update_action(): void
+    {
+        $route = $this->findRoute('api/mobile/v1/user-cars/{userCar}', 'PATCH');
+        $this->assertNotNull($route);
+        $this->assertSame('api.mobile.user-cars.update', $route->getName());
+        $this->assertSame(\App\Http\Controllers\Api\Mobile\UserCarController::class.'@update', $route->getActionName());
+        $this->assertContains('auth:sanctum', $route->gatherMiddleware());
+        $this->assertContains('api.area:mobile', $route->gatherMiddleware());
     }
 
     public function test_onboarding_routes_are_scoped_and_middleware_correct(): void

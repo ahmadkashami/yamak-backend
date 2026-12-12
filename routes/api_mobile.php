@@ -63,6 +63,7 @@ Route::prefix('mobile/v1')->name('api.mobile.')->group(function () {
         Route::delete('app-users/account', [UserController::class, 'deleteAccount'])->name('app-users.account.delete');
         Route::get('user-cars', [UserCarController::class, 'index'])->name('user-cars.index');
         Route::post('user-cars', [UserCarController::class, 'store'])->name('user-cars.store');
+        Route::patch('user-cars/{userCar}', [UserCarController::class, 'update'])->name('user-cars.update');
         Route::delete('user-cars/{userCar}', [UserCarController::class, 'destroy'])->name('user-cars.destroy');
         Route::get('user-notifications/mine', [UserNotificationController::class, 'mine'])->name('user-notifications.mine');
         // B3.3: secure My Requests reads (owner-scoped, safe allowlists).

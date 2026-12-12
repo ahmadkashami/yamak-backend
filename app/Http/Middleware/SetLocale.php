@@ -41,9 +41,9 @@ class SetLocale
         
         // Set the application locale
         App::setLocale($locale);
-        
-        // Store locale in request for later use
-        $request->merge(['_locale' => $locale]);
+
+        // Store locale as trusted internal request metadata (not client input).
+        $request->attributes->set('locale', $locale);
         
         return $next($request);
     }
