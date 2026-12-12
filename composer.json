@@ -2,7 +2,10 @@
     "name": "laravel/laravel",
     "type": "project",
     "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "keywords": [
+        "laravel",
+        "framework"
+    ],
     "license": "MIT",
     "require": {
         "php": "^8.2",
@@ -54,6 +57,15 @@
         ],
         "post-create-project-cmd": [
             "@php artisan key:generate --ansi"
+        ],
+        "env:check": [
+            "@php artisan yamak:env-check --mode=integration --env=integration"
+        ],
+        "serve:integration": [
+            "@php scripts/yamak-serve-integration.php 127.0.0.1 8000"
+        ],
+        "test:guarded": [
+            "@php scripts/yamak-test-guarded.php"
         ]
     },
     "extra": {

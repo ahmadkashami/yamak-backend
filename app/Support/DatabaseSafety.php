@@ -17,7 +17,10 @@ use RuntimeException;
  */
 final class DatabaseSafety
 {
-    /** The only MySQL database name approved for PHPUnit by B2.8. */
+    /** Fixed integration/manual-UAT database (permanent). */
+    public const INTEGRATION_DATABASE = 'yamak_integration_test';
+
+    /** Fixed reusable automated-test database (permanent disposable exception). */
     public const TEST_DISPOSABLE_DATABASE = 'yamak_test_disposable';
 
     /** Dedicated, separately authorised target for the legacy import command. */
@@ -25,9 +28,20 @@ final class DatabaseSafety
 
     /** Names that must never be reachable from a destructive entry point. */
     private const FORBIDDEN_DATABASES = [
-        'yamak_integration_test',
+        self::INTEGRATION_DATABASE,
         'yamakdb',
         'yamakdb_prod_test',
+    ];
+
+    /** Environments allowed to use the fixed integration database. */
+    private const INTEGRATION_ENVIRONMENTS = ['local', 'integration'];
+
+    /** Destructive schema commands blocked on integration/protected targets. */
+    private const DESTRUCTIVE_SCHEMA_COMMANDS = [
+        'migrate:fresh',
+        'migrate:refresh',
+        'migrate:reset',
+        'db:wipe',
     ];
 
     /** Import and MySQL test targets must stay on the local server. */
@@ -155,6 +169,121 @@ final class DatabaseSafety
     }
 
     /**
+     * Permanent fixed-policy gate for local development / integration runtime.
+     * This protects the fixed integration database from unsafe env selection.
+     */
+    public static function assertSafeIntegrationEnvironment(): void
+    {
+        $environment = (string) app()->environment();
+        self::failUnless(
+            in_array($environment, self::INTEGRATION_ENVIRONMENTS, true),
+            'INTEGRATION SAFETY GATE: APP_ENV must be one of ['.implode(', ', self::INTEGRATION_ENVIRONMENTS).'] for integration runtime.',
+        );
+
+        $default = config('database.default');
+        self::failUnless(
+            $default === 'mysql',
+            'INTEGRATION SAFETY GATE: default database connection must be mysql.',
+        );
+
+        $connection = config('database.connections.'.$default);
+        self::failUnless(
+            is_array($connection),
+            'INTEGRATION SAFETY GATE: no configuration for default connection "'.$default.'".',
+        );
+
+        self::assertIntegrationConnectionConfigurationAllowed($connection, 'connection "'.$default.'"');
+    }
+
+    /**
+     * Pure config check for the fixed integration database.
+     */
+    public static function assertIntegrationConnectionConfigurationAllowed(array $config, string $context = 'effective config'): void
+    {
+        $gate = 'INTEGRATION SAFETY GATE ['.$context.']';
+        $resolution = self::resolveConnectionConfiguration($config, $gate);
+        $resolved = $resolution['config'];
+        self::assertUrlDoesNotConflict($config, $resolution['components'], $gate);
+
+        $driver = (string) ($resolved['driver'] ?? '');
+        $database = $resolved['database'] ?? null;
+        $host = strtolower(trim((string) ($resolved['host'] ?? '')));
+        $port = (string) ($resolved['port'] ?? '');
+
+        self::failUnless($driver === 'mysql', $gate.': driver must be mysql.');
+        self::failUnless(is_string($database) && trim($database) !== '', $gate.': database name is missing or ambiguous.');
+        self::failUnless(! self::isProductionLikeDatabase($database), $gate.': production-like database is not allowed.');
+        self::failUnless($database === self::INTEGRATION_DATABASE, $gate.': only "'.self::INTEGRATION_DATABASE.'" is approved for integration/dev runtime.');
+        self::failUnless(in_array($host, self::ALLOWED_LOCAL_HOSTS, true), $gate.': host "'.$host.'" is not an approved local host.');
+        self::failUnless($port === self::ALLOWED_LOCAL_PORT, $gate.': port "'.$port.'" is not the approved local port.');
+        self::failUnless(trim((string) ($resolved['unix_socket'] ?? '')) === '', $gate.': unix_socket must not redirect the connection.');
+    }
+
+    /**
+     * Prevent destructive schema commands against protected fixed databases.
+     */
+    public static function assertDestructiveSchemaOperationAllowed(string $command, string $environment, array $connectionConfig, string $context = 'console'): void
+    {
+        if (! in_array($command, self::DESTRUCTIVE_SCHEMA_COMMANDS, true)) {
+            return;
+        }
+
+        $gate = 'DB DESTRUCTIVE OPERATION GATE ['.$context.']';
+        $resolution = self::resolveConnectionConfiguration($connectionConfig, $gate);
+        $resolved = $resolution['config'];
+        $database = $resolved['database'] ?? null;
+        $driver = (string) ($resolved['driver'] ?? '');
+
+        self::failUnless(is_string($database) && trim($database) !== '', $gate.': database name is missing or ambiguous.');
+        self::failUnless(! self::isProductionLikeDatabase($database), $gate.': production-like database cannot be used for destructive schema operations from this workflow.');
+        self::failUnless($database !== self::INTEGRATION_DATABASE, $gate.': destructive command "'.$command.'" is forbidden on fixed integration database "'.self::INTEGRATION_DATABASE.'".');
+
+        if ($environment === 'testing') {
+            self::assertTestingConnectionConfigurationAllowed($connectionConfig, $context);
+            return;
+        }
+
+        if (in_array($environment, self::INTEGRATION_ENVIRONMENTS, true)) {
+            throw new RuntimeException($gate.': destructive command "'.$command.'" is not allowed in integration/local runtime. Fixed integration DB must be preserved.');
+        }
+
+        // Preserve legitimate deployment/production behavior; only block obvious
+        // protected-target misuse. Production-like targets are not used by this
+        // local/test workflow and remain protected by environment separation.
+        if ($database === self::INTEGRATION_DATABASE) {
+            throw new RuntimeException($gate.': destructive command "'.$command.'" is forbidden on fixed integration database "'.self::INTEGRATION_DATABASE.'".');
+        }
+        return;
+    }
+
+    public static function isProductionLikeDatabase(?string $database): bool
+    {
+        if ($database === null || trim($database) === '') {
+            return true;
+        }
+
+        $name = strtolower(trim($database));
+
+        return str_contains($name, 'prod') || $name === 'yamakdb';
+    }
+
+    /** @return array<string, mixed> */
+    public static function environmentPolicySummary(string $environment): array
+    {
+        $isTesting = $environment === 'testing';
+        $isIntegration = in_array($environment, self::INTEGRATION_ENVIRONMENTS, true);
+
+        return [
+            'environment' => $environment,
+            'integration_database' => self::INTEGRATION_DATABASE,
+            'test_database' => self::TEST_DISPOSABLE_DATABASE,
+            'allowed_target' => $isTesting ? self::TEST_DISPOSABLE_DATABASE : ($isIntegration ? self::INTEGRATION_DATABASE : null),
+            'destructive_schema_allowed' => $isTesting,
+            'integration_runtime_allowed' => $isIntegration,
+        ];
+    }
+
+    /**
      * Effective-config gate. Called from tests/bootstrap.php after Laravel has
      * booted and again from Tests\TestCase::createApplication() before
      * RefreshDatabase traits can migrate or truncate anything.
@@ -188,6 +317,16 @@ final class DatabaseSafety
         // No outbound side effects during tests.
         self::failUnless(config('mail.default') === 'array', 'PHPUNIT SAFETY GATE: mail must use the array transport.');
         self::failUnless(config('queue.default') === 'sync', 'PHPUNIT SAFETY GATE: queue must use the sync driver.');
+        self::failUnless(app('db') instanceof SafeDatabaseManager, 'PHPUNIT SAFETY GATE: SafeDatabaseManager must be active.');
+        foreach (['cache.default' => 'array', 'session.driver' => 'array', 'filesystems.default' => 'local', 'broadcasting.default' => 'log'] as $key => $expected) {
+            self::failUnless(config($key) === $expected, 'PHPUNIT SAFETY GATE: unsafe effective '.$key.'.');
+        }
+        self::failUnless(config('mail.mailers.array.transport') === 'array', 'PHPUNIT SAFETY GATE: array mail transport was overridden.');
+        self::failUnless(config('cache.stores.array.driver') === 'array', 'PHPUNIT SAFETY GATE: array cache store was overridden.');
+        self::failUnless(config('queue.connections.sync.driver') === 'sync', 'PHPUNIT SAFETY GATE: sync queue was overridden.');
+        self::failUnless(config('filesystems.disks.local.driver') === 'local', 'PHPUNIT SAFETY GATE: local filesystem was overridden.');
+        self::failUnless(config('broadcasting.connections.log.driver') === 'log', 'PHPUNIT SAFETY GATE: log broadcaster was overridden.');
+        self::failUnless(config('telescope.enabled', false) === false, 'PHPUNIT SAFETY GATE: Telescope must be disabled.');
     }
 
     /**
@@ -257,6 +396,10 @@ final class DatabaseSafety
         $port = (string) ($resolved['port'] ?? '');
 
         if ($driver === 'mysql') {
+            $allowedKeys = ['driver', 'url', 'host', 'port', 'database', 'username', 'password', 'unix_socket', 'charset', 'collation', 'prefix', 'prefix_indexes', 'strict', 'engine', 'options', 'name', 'foreign_key_constraints'];
+            self::failUnless(array_diff(array_keys($config), $allowedKeys) === [], $gate.': unsupported MySQL settings or read/write routing.');
+            self::failUnless(empty($config['url']) && empty($config['options']), $gate.': MySQL URL and PDO option overrides are unsupported.');
+            self::failUnless(($resolved['host'] ?? null) === '127.0.0.1', $gate.': fixed testing host must be 127.0.0.1.');
             self::failUnless(
                 in_array($host, self::ALLOWED_LOCAL_HOSTS, true),
                 $gate.': MySQL host "'.$host.'" is not an approved local host.',
@@ -530,6 +673,29 @@ final class DatabaseSafety
         return str_starts_with($path, '/')
             || str_starts_with($path, '\\')
             || preg_match('/^[A-Za-z]:[\\\\\/]/', $path) === 1;
+    }
+
+    /**
+     * Verify actual connected database identity (read-only). Used for
+     * integration HTTP request-process verification (ENV-04.2).
+     */
+    public static function assertActualDatabaseConnection(string $expectedDatabase, ?string $actualDatabase, string $context = 'runtime'): void
+    {
+        $gate = 'DB IDENTITY GATE ['.$context.']';
+        self::failUnless(is_string($actualDatabase) && trim($actualDatabase) !== '', $gate.': actual database identity is missing.');
+        self::failUnless($actualDatabase === $expectedDatabase, $gate.': actual connected database does not match expected fixed target.');
+    }
+
+    /**
+     * Integration request-process guard: config must target fixed integration DB
+     * and, when a live connection is available, the actual connected DB must match.
+     */
+    public static function assertIntegrationRuntimeConnectionSafe(array $config, ?string $actualDatabase = null, string $context = 'integration-runtime'): void
+    {
+        self::assertIntegrationConnectionConfigurationAllowed($config, $context);
+        if ($actualDatabase !== null) {
+            self::assertActualDatabaseConnection(self::INTEGRATION_DATABASE, $actualDatabase, $context);
+        }
     }
 
     private static function failUnless(bool $condition, string $message): void

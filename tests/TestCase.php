@@ -5,6 +5,7 @@ namespace Tests;
 use App\Services\FakeWhatsAppService;
 use App\Services\WhatsAppService;
 use App\Support\DatabaseSafety;
+use App\Support\TestExecutionGuard;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
@@ -18,6 +19,10 @@ abstract class TestCase extends BaseTestCase
      */
     public function createApplication()
     {
+        TestExecutionGuard::preflight(dirname(__DIR__), []);
+        TestExecutionGuard::assertPhpUnitConfiguration();
+        TestExecutionGuard::assertOwned();
+        TestExecutionGuard::approvedServer();
         $app = require __DIR__.'/../bootstrap/app.php';
 
         $app->make(Kernel::class)->bootstrap();
@@ -30,6 +35,9 @@ abstract class TestCase extends BaseTestCase
         // Validate any connection explicitly declared by a test class, even if
         // Laravel has not resolved it yet.
         DatabaseSafety::assertNamedTestingConnectionsAllowed($this->connectionsToTransact);
+
+        // Every recreated application repeats identity checks before RefreshDatabase.
+        TestExecutionGuard::verifyDatabase();
 
         return $app;
     }

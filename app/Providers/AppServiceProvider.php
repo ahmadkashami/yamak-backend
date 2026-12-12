@@ -2,9 +2,14 @@
 
 namespace App\Providers;
 
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Lang;
+use App\Support\DatabaseSafety;
 use App\Support\SafeDatabaseManager;
 use Illuminate\Support\ServiceProvider;
 
@@ -31,6 +36,77 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $environment = (string) app()->environment();
+
+        // Fail-closed runtime guard for fixed integration/local environment.
+        // Config check at boot (no DB connection) + actual DB identity check at
+        // connection establishment / before query execution in integration runtime.
+        // Verification is bound to the actual PDO object (not connection name) and
+        // is cleared on disconnect/purge so reconnects cannot reuse stale state.
+        if (in_array($environment, ['local', 'integration'], true)) {
+            DatabaseSafety::assertSafeIntegrationEnvironment();
+
+            $verifiedPdoIds = [];
+            $verify = function ($connection, bool $force = false) use (&$verifiedPdoIds): void {
+                $name = $connection->getName();
+                $pdo = $connection->getPdo();
+                $pdoId = is_object($pdo) ? spl_object_id($pdo) : 0;
+
+                if (! $force && $pdoId !== 0 && isset($verifiedPdoIds[$name]) && $verifiedPdoIds[$name] === $pdoId) {
+                    return;
+                }
+
+                $config = $connection->getConfig();
+                $config['driver'] = $config['driver'] ?? $connection->getDriverName();
+                $config['database'] = $config['database'] ?? $connection->getDatabaseName();
+                DatabaseSafety::assertIntegrationRuntimeConnectionSafe($config, null, 'integration-runtime:'.$name.':config');
+
+                $actual = $pdo->query('SELECT DATABASE()')->fetchColumn();
+                DatabaseSafety::assertIntegrationRuntimeConnectionSafe($config, is_string($actual) ? $actual : null, 'integration-runtime:'.$name.':actual');
+
+                // Cache only for this exact PDO instance.
+                if ($pdoId !== 0) {
+                    $verifiedPdoIds[$name] = $pdoId;
+                }
+            };
+
+            Event::listen(ConnectionEstablished::class, function (ConnectionEstablished $event) use ($verify): void {
+                $verify($event->connection, true);
+            });
+
+            // Clear stale verification before disconnect/reconnect can swap PDO.
+            $db = $this->app['db'];
+            if (method_exists($db, 'beforeDisconnecting')) {
+                $db->beforeDisconnecting(function ($connection) use (&$verifiedPdoIds): void {
+                    unset($verifiedPdoIds[$connection->getName()]);
+                });
+            }
+
+            DB::beforeExecuting(function ($query, $bindings, $connection) use ($verify): void {
+                $verify($connection, false);
+            });
+        }
+
+        Event::listen(CommandStarting::class, function (CommandStarting $event) use ($environment): void {
+            $command = (string) ($event->command ?? '');
+            if ($command === '') {
+                return;
+            }
+
+            $connectionName = config('database.default');
+            $config = config('database.connections.'.$connectionName);
+            if (! is_array($config)) {
+                return;
+            }
+
+            DatabaseSafety::assertDestructiveSchemaOperationAllowed(
+                $command,
+                $environment,
+                $config,
+                'artisan:'.$command
+            );
+        });
+
         Schema::defaultStringLength(191);
         
         /**

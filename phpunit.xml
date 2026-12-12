@@ -47,5 +47,10 @@
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <env name="FILESYSTEM_DISK" value="local" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="log" force="true"/>
+        <env name="BROADCAST_DRIVER" value="log" force="true"/>
+        <env name="LOG_CHANNEL" value="stderr" force="true"/>
+        <env name="LOG_DEPRECATIONS_CHANNEL" value="null" force="true"/>
     </php>
 </phpunit>

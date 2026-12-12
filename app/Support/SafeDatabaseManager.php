@@ -20,6 +20,8 @@ final class SafeDatabaseManager extends DatabaseManager
     protected function makeConnection($name): Connection
     {
         if (app()->environment('testing')) {
+            TestExecutionGuard::assertOwned();
+            TestExecutionGuard::approvedServer();
             $config = $this->configuration($name);
             DatabaseSafety::assertResolvedTestingConnectionAllowed($name, $config);
         }
@@ -40,6 +42,8 @@ final class SafeDatabaseManager extends DatabaseManager
     public function connectUsing(string $name, array $config, bool $force = false)
     {
         if (app()->environment('testing')) {
+            TestExecutionGuard::assertOwned();
+            TestExecutionGuard::approvedServer();
             DatabaseSafety::assertResolvedTestingConnectionAllowed($name, $config);
         }
 
