@@ -1,12 +1,17 @@
 # yamak-backend
 
+## Project documentation and manual validation
+
+Use [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) as the authoritative plan and [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) for verified context. Manual testing is owner-executed using the existing permanent environment/accounts/data. Automated tests are removed from the default workflow. Agents must not access databases or run database-dependent commands. Historical reports retain their original results.
+
+
 Laravel 12 backend for the Yamak platform. This is the migration target replacing the legacy NestJS monorepo. It serves all three API areas — dashboard, mobile, and driver — from a single application on one port.
 
 ## Requirements
 
 - PHP 8.2+
 - Composer
-- MySQL (for production) — tests use in-memory SQLite, no MySQL needed locally
+- MySQL for application runtime; cleanup validation must not connect to any database
 
 ## Setup
 
@@ -45,23 +50,9 @@ Legacy compatibility aliases that remain active:
 
 All routes use **Laravel Sanctum** bearer tokens. Protected routes additionally require the `api.area:{area}` middleware (`EnsureApiArea`), which validates that the token was issued with the matching ability (`dashboard`, `mobile`, or `driver`). Tokens from the wrong area are rejected with 403.
 
-## Testing
+## Manual Testing
 
-```bash
-# Run all test suites
-php artisan test
-
-# Single file
-php artisan test tests/Feature/MobileParityTest.php
-
-# Filter by test name
-php artisan test --filter sendCode
-
-# Named suite (Unit | Feature | Authorization | PartnerIsolation | Security | PublicApi)
-php artisan test --testsuite Feature
-```
-
-Tests run against an in-memory SQLite database — no local MySQL required. External services (Firebase, Cloudinary, WhatsApp) are faked with `Http::fake()` or Mockery.
+See [the canonical manual testing policy](docs/PROJECT_PLAN.md#permanent-manual-testing-policy-owner-approved-2026-12-20). Reuse the existing integration environment and accounts. Automated suites were removed; retained guard infrastructure is not a test-execution authorization.
 
 ## Code Style
 

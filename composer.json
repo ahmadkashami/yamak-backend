@@ -24,7 +24,6 @@
         "fakerphp/faker": "^1.9.1",
         "laravel/pint": "^1.0",
         "laravel/sail": "^1.18",
-        "mockery/mockery": "^1.4.4",
         "nunomaduro/collision": "^8.1",
         "phpunit/phpunit": "^11.0",
         "spatie/laravel-ignition": "^2.0"
@@ -38,11 +37,6 @@
         "files": [
             "app/helper/helpers.php"
         ]
-    },
-    "autoload-dev": {
-        "psr-4": {
-            "Tests\\": "tests/"
-        }
     },
     "scripts": {
         "post-autoload-dump": [
@@ -63,9 +57,6 @@
         ],
         "serve:integration": [
             "@php scripts/yamak-serve-integration.php 127.0.0.1 8000"
-        ],
-        "test:guarded": [
-            "@php scripts/yamak-test-guarded.php"
         ]
     },
     "extra": {
