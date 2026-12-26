@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Mobile\ServiceController;
 use App\Http\Controllers\Api\Mobile\UserCarController;
 use App\Http\Controllers\Api\Mobile\UserController;
 use App\Http\Controllers\Api\Mobile\UserNotificationController;
+use App\Http\Controllers\Api\Mobile\PushInstallationController;
 use App\Http\Controllers\Api\Mobile\VehicleController;
 use App\Http\Controllers\Api\Mobile\V2\RequestController as V2RequestController;
 
@@ -66,6 +67,12 @@ Route::prefix('mobile/v1')->name('api.mobile.')->group(function () {
         Route::patch('user-cars/{userCar}', [UserCarController::class, 'update'])->name('user-cars.update');
         Route::delete('user-cars/{userCar}', [UserCarController::class, 'destroy'])->name('user-cars.destroy');
         Route::get('user-notifications/mine', [UserNotificationController::class, 'mine'])->name('user-notifications.mine');
+        Route::get('user-notifications/unread-count', [UserNotificationController::class, 'unreadCount'])->name('user-notifications.unread-count');
+        Route::patch('user-notifications/read-all', [UserNotificationController::class, 'markAllRead'])->name('user-notifications.read-all');
+        Route::patch('user-notifications/{notification}/read', [UserNotificationController::class, 'markRead'])
+            ->whereNumber('notification')->name('user-notifications.read');
+        Route::put('push-installations/register', [PushInstallationController::class, 'register'])->name('push-installations.register');
+        Route::post('push-installations/revoke', [PushInstallationController::class, 'revoke'])->name('push-installations.revoke');
         // B3.3: secure My Requests reads (owner-scoped, safe allowlists).
         Route::get('requests', [RequestController::class, 'index'])->name('requests.index');
         Route::get('requests/{id}', [RequestController::class, 'show'])->whereNumber('id')->name('requests.show');

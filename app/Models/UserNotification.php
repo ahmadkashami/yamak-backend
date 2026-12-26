@@ -29,4 +29,9 @@ class UserNotification extends Model
     {
         return $this->belongsTo(AppUser::class);
     }
+
+    public function reads(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(UserNotificationRead::class);
+    }
 }

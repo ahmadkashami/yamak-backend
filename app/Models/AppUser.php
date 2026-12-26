@@ -55,6 +55,11 @@ class AppUser extends Authenticatable
         return $this->hasMany(UserNotification::class);
     }
 
+    public function notificationReads(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(UserNotificationRead::class);
+    }
+
     public function requests(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(ServiceRequest::class);

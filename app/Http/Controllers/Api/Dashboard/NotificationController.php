@@ -3,17 +3,16 @@
 namespace App\Http\Controllers\Api\Dashboard;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppPushInstallation;
 use App\Models\AppUser;
-use App\Services\ExpoNotificationService;
-use App\Services\FirebaseNotificationService;
+use App\Services\UserNotificationDeliveryService;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 class NotificationController extends Controller
 {
     public function __construct(
-        private readonly FirebaseNotificationService $firebase,
-        private readonly ExpoNotificationService $expo,
+        private readonly UserNotificationDeliveryService $delivery,
     ) {
     }
 
@@ -32,34 +31,45 @@ class NotificationController extends Controller
             return response()->error('user not found', 400);
         }
 
-        if (! $user->fcm_token && ! $user->notification_token) {
-            return response()->error('no fcmToken found in this user', 400);
+        if (! AppPushInstallation::query()->deliverable()->where('app_user_id', $user->id)->exists()) {
+            return response()->error('no deliverable push installation found in this user', 400);
         }
 
         try {
-            if ($user->fcm_token) {
-                return response()->success($this->firebase->sendToToken($user->fcm_token, $data['notification']));
-            }
-
-            return response()->success($this->expo->sendToToken($user->notification_token, $data['notification']));
+            $result = $this->delivery->createAndDeliver($user->id, [
+                'title' => $data['notification']['title'],
+                'body' => $data['notification']['body'],
+            ]);
         } catch (RuntimeException $exception) {
             return response()->error($exception->getMessage(), 500);
         }
+
+        return response()->success([
+            'notificationId' => $result['notification']->id,
+        ]);
     }
 
     public function sendToTopic(Request $request): \Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
-            'topic' => ['required', 'string', 'max:255'],
+            'topic' => ['required', 'string', 'in:yamak-all'],
             'message.title' => ['required', 'string', 'max:255'],
             'message.body' => ['required', 'string'],
             'message.data' => ['nullable', 'array'],
         ]);
 
         try {
-            return response()->success($this->firebase->sendToTopic($data['topic'], $data['message']));
+            $result = $this->delivery->createAndDeliver(null, [
+                'title' => $data['message']['title'],
+                'body' => $data['message']['body'],
+                'type' => 'all',
+            ]);
         } catch (RuntimeException $exception) {
             return response()->error($exception->getMessage(), 500);
         }
+
+        return response()->success([
+            'notificationId' => $result['notification']->id,
+        ]);
     }
 }

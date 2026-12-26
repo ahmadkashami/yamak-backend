@@ -17,6 +17,7 @@ use App\Models\ServiceRequest;
 use App\Models\State;
 use App\Models\UserCar;
 use App\Models\UserNotification;
+use App\Models\UserNotificationRead;
 use App\Models\UserOtp;
 use App\Models\Vehicle;
 use App\Models\Website;
@@ -106,6 +107,11 @@ class SeedMongoDumpCommand extends Command
 
     private function cleanDatabase(): void
     {
+        // Parent truncation with FK checks disabled would orphan preserved read history.
+        if (DB::table('user_notification_reads')->exists()) {
+            throw new \RuntimeException('IMPORT SAFETY GATE: --clean cannot discard or orphan notification read history.');
+        }
+
         $this->warn('Cleaning all data tables (roles and permissions preserved)...');
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
 
@@ -610,7 +616,7 @@ class SeedMongoDumpCommand extends Command
         foreach ($this->docs($path, 'usernotifications') as $doc) {
             $appUserId = $this->id('appusers', $doc['userId'] ?? null);
 
-            UserNotification::query()->updateOrCreate([
+            $notification = UserNotification::withTrashed()->updateOrCreate([
                 'app_user_id' => $appUserId,
                 'title' => $doc['title'] ?? null,
                 'type' => $doc['type'] ?? null,
@@ -623,6 +629,26 @@ class SeedMongoDumpCommand extends Command
                 'is_read' => (bool) ($doc['isRead'] ?? false),
                 'expired_at' => $this->date($doc['expiredAt'] ?? null),
             ]);
+
+            $hasPersonalRead = DB::table('user_notifications as notifications')
+                ->join('app_users as users', 'users.id', '=', 'notifications.app_user_id')
+                ->where('notifications.id', $notification->id)
+                ->where('notifications.is_read', true)
+                ->where(function ($query) {
+                    $query->whereNull('notifications.type')
+                        ->orWhere('notifications.type', '!=', 'all');
+                })
+                ->exists();
+
+            if ($hasPersonalRead) {
+                UserNotificationRead::query()->firstOrCreate([
+                    'app_user_id' => $appUserId,
+                    'user_notification_id' => $notification->id,
+                ], [
+                    'read_at' => null,
+                ]);
+            }
+
             $this->imported('usernotifications');
         }
     }
